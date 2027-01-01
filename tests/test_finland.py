@@ -442,7 +442,7 @@ def test_the_canopy_with_a_key(home, tmp_path, monkeypatch):
 # --- a new stage's roadside ---
 
 
-def test_a_new_finnish_stage_gets_earth_ditches_and_stays_off_until_placed():
+def test_a_new_finnish_stage_gets_deeper_earth_ditches_and_stays_off_until_placed():
     import tomllib
 
     from acr_map_generator import native_terrain_texturing as ng
@@ -452,15 +452,17 @@ def test_a_new_finnish_stage_gets_earth_ditches_and_stays_off_until_placed():
     fi = ng.start_text(template, "FI")
     assert stage_mod.read_advanced(fi)["roadside"]["ditch_finish"] == "earth"
     rs = tomllib.loads(fi)["roadside"]
+    assert stage_mod.RoadsideConfig(**rs).ditch_depth_m == 0.3
     assert stage_mod.RoadsideConfig(**rs).enabled is False  # as a file without [roadside]: nothing built yet
     assert not any(v for k, v in stage_mod.read_look(fi).items() if k in stage_mod.ROADSIDE_TOGGLES)
     # placing the roadside later turns it on as before, the lining kept
     placed = tomllib.loads(stage_mod.set_roadside_runs(fi, None))["roadside"]
-    assert placed["enabled"] is True and placed["ditch_finish"] == "earth"
+    assert placed["enabled"] is True and placed["ditch_finish"] == "earth" and placed["ditch_depth_m"] == 0.3
     for country in ("ES", "FR", None):  # elsewhere nothing changes: concrete, no table written
         other = ng.start_text(template, country)
         assert "roadside" not in tomllib.loads(other)
         assert stage_mod.read_advanced(other)["roadside"]["ditch_finish"] == "concrete"
+        assert stage_mod.RoadsideConfig().ditch_depth_m == 0.12
 
 
 # --- the land use map (Maastotietokanta) ---

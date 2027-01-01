@@ -79,9 +79,11 @@ COUNTRY_STYLE = {
     **dict.fromkeys(("GR", "CY", "ES", "AD", "PT", "HR"), "greece"),
 }
 # a new stage's [roadside] keys in a country whose roads differ from the defaults (the Spanish mountain roads'): a
-# Finnish road's ditches are dug in the earth, not lined with concrete. Only the keys: the table stays off until the
-# Terrain step places the roadside, as in a stage file without it
-COUNTRY_ROADSIDE: dict[str, dict] = {"FI": {"ditch_finish": "earth"}}
+# Finnish road's ditches are dug in the earth, not lined with concrete, and deeper: 0.3 m, about the median measured
+# in the 0.5 p laser ground beside two gravel roads (0.27-0.31 m below the edge); deeper would make the trough within
+# the verge's 1.5 m steep-walled (the size factor takes it up to about 1.5 times that). Only the keys: the table stays
+# off until the Terrain step places the roadside, as in a stage file without it
+COUNTRY_ROADSIDE: dict[str, dict] = {"FI": {"ditch_finish": "earth", "ditch_depth_m": 0.3}}
 
 # The land cover map's classes (core/land_cover.CLASSES): the game's textures and the metres of one repeat, as the
 # builder's config/native-ground.toml has them. Forest is leaves and earth, the needles under conifers their own class.
@@ -217,13 +219,21 @@ def set_text(text: str, change: dict) -> str:
 
 def start_text(text: str, country: str | None) -> str:
     """A new stage file's text with the ground in the game's own textures: its country's regional style, and its land
-    cover map where the app reads one; and its country's roadside settings (COUNTRY_ROADSIDE), written as the Terrain
-    step's advanced settings write them. Stage files made before are left as they are."""
-    from .core.stage import set_advanced
+    cover map where the app reads one; and its country's roadside settings (COUNTRY_ROADSIDE), checked as the build
+    reads them, the table's other keys kept. Stage files made before are left as they are."""
+    from .core.stage import RoadsideConfig, StageError, roadside_block
+    from .process.route_import import replace_blocks
 
     text = set_text(text, {"enabled": True, "land_cover": True} | STYLES[style_for(country)])
     roadside = COUNTRY_ROADSIDE.get(country or "")
-    return set_advanced(text, {"roadside": roadside}) if roadside else text
+    if not roadside:
+        return text
+    tab = dict(tomllib.loads(text).get("roadside") or {}) | roadside
+    try:
+        RoadsideConfig(**tab)
+    except ValueError as e:
+        raise StageError(f"[roadside]: {e}") from None
+    return replace_blocks(text, {"roadside": roadside_block(tab)})
 
 
 def style_of(cfg: dict) -> str:

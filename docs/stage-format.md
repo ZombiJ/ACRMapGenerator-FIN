@@ -496,7 +496,7 @@ lining (concrete or gravel, or the stage's), kept in its run.
 [roadside]
 enabled = true
 # ditches = true, guardrails = true, walls = true, parapets = true, rockfaces = true   # turn one kind off
-# ditch_depth_m = 0.12        # about this deep below the road edge (0.05-1): more along higher cuts and steeper road
+# ditch_depth_m = 0.12        # about this deep below the road edge (0.05-1): more along higher cuts and steeper road; a new stage in Finland starts with 0.3
 # ditch_finish = "concrete"   # what the ditches are lined with in the game: concrete, gravel or earth (unlined); a new stage in Finland starts with "earth"
 # ditch_concrete_hard = true  # a concrete ditch drives as concrete (hard, smooth); false: as the verge (gravel)
 # guardrail_drop_m = 2.0      # the ground falls at least this much within 6 m of the edge
