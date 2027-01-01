@@ -143,6 +143,12 @@ class FinlandHalfP(_MmlPoints):
     def covers(self, area: Area) -> bool:
         return self.info.covers(area) and mml.api_key() is not None
 
+    def whole_files(self, area: Area) -> list[Path]:
+        """The 0.5 p sheets over the stage already downloaded into its project's cache (by the terrain and canopy steps):
+        process/tree_cover.py reads them where the land use map may be a wood. Nothing is downloaded for it."""
+        folder = mml.project_cache(area.root) / "lidar" / "mml_05"
+        return [f for name in mml.sheets_over(area.projected_bbox()) if (f := folder / f"{name}.laz").exists()]
+
     def tiles(self, bbox: tuple[float, float, float, float], cache: Path) -> list[dict]:
         return _sheets_05(bbox, [])
 

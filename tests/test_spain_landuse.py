@@ -248,7 +248,7 @@ def test_every_land_cover_source_is_credited():
     for p in registry.providers("landuse"):
         info = p.info
         assert info.licence and info.attribution and info.url, info.id
-        names = re.findall(r"BD TOPO|RPG|ETAK|SIOSE AR|SIGPAC", info.title)
+        names = re.findall(r"BD TOPO|RPG|ETAK|SIOSE AR|SIGPAC|Maastotietokanta", info.title)
         assert names, f"{info.id}: name it here and in the documents"
         for f, text in docs.items():
             missing = [n for n in names if n not in text]

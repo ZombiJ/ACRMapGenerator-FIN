@@ -78,6 +78,10 @@ COUNTRY_STYLE = {
     **dict.fromkeys(("MC", "IT"), "monte_carlo"),
     **dict.fromkeys(("GR", "CY", "ES", "AD", "PT", "HR"), "greece"),
 }
+# a new stage's [roadside] keys in a country whose roads differ from the defaults (the Spanish mountain roads'): a
+# Finnish road's ditches are dug in the earth, not lined with concrete. Only the keys: the table stays off until the
+# Terrain step places the roadside, as in a stage file without it
+COUNTRY_ROADSIDE: dict[str, dict] = {"FI": {"ditch_finish": "earth"}}
 
 # The land cover map's classes (core/land_cover.CLASSES): the game's textures and the metres of one repeat, as the
 # builder's config/native-ground.toml has them. Forest is leaves and earth, the needles under conifers their own class.
@@ -213,8 +217,13 @@ def set_text(text: str, change: dict) -> str:
 
 def start_text(text: str, country: str | None) -> str:
     """A new stage file's text with the ground in the game's own textures: its country's regional style, and its land
-    cover map where the app reads one. Stage files made before are left as they are."""
-    return set_text(text, {"enabled": True, "land_cover": True} | STYLES[style_for(country)])
+    cover map where the app reads one; and its country's roadside settings (COUNTRY_ROADSIDE), written as the Terrain
+    step's advanced settings write them. Stage files made before are left as they are."""
+    from .core.stage import set_advanced
+
+    text = set_text(text, {"enabled": True, "land_cover": True} | STYLES[style_for(country)])
+    roadside = COUNTRY_ROADSIDE.get(country or "")
+    return set_advanced(text, {"roadside": roadside}) if roadside else text
 
 
 def style_of(cfg: dict) -> str:

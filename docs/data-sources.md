@@ -28,6 +28,7 @@ imagery serves. Other countries: [#38](https://github.com/icq4ever/ACRMapGenerat
 | Tree height elsewhere (about 1 m, estimated from satellite images, not measured) | Canopy Height Maps v2, Meta and World Resources Institute (AWS) | CC BY 4.0 |
 | Land cover in France (fields, meadows, vineyards, forest, scrub, wetland) | IGN BD TOPO, BD CARTO, BD Forêt V2, the farm parcels (RPG, by the ASP) and the protected wetlands (BCAE 2, by the ministry of agriculture) | Etalab Licence Ouverte 2.0 |
 | Land cover in Estonia (fields, meadows, forest, yards, wetland) | Estonian Topographic Database, ETAK (Maa- ja Ruumiamet) | the board's open data licence (commercial use allowed, with the source and date) |
+| Land cover in Finland (fields, meadows, bogs, yards; forest where the point cloud has trees close together) | Maastotietokanta (Maanmittauslaitos), OGC API Features, with the user's free API key | CC BY 4.0 |
 | Land cover in Spain (fields, orchards and vineyards, meadows, forest, scrub, yards, wetland) | SIOSE AR, reference year 2017 (IGN and the regions), and the crops farmers declare in SIGPAC (FEGA) | CC BY 4.0, both |
 | Roads (route finding only) | OpenStreetMap via Overpass | ODbL |
 | Ground colour (20 cm) | IGN BD ORTHO aerial imagery | Etalab Licence Ouverte 2.0 |
@@ -408,6 +409,27 @@ ETAK, the Estonian Topographic Database, from the board's WFS
 | Muu lage (other open land), sand, stones, quarries, waste land; water, roads, buildings; Puittaimede rida (rows of trees, hedges: lines) | none |
 
 The service is slow at times: 1 to 3 s a layer as a rule, up to 26 s now and then, so a request waits 90 s.
+
+### Finland
+
+Maastotietokanta, the NLS topographic database, from its OGC API Features
+(`https://avoin-paikkatieto.maanmittauslaitos.fi/maastotiedot/features/v1`, with the user's API key; checked 2027-01-01),
+one collection per sort of land, `kohdeluokka` the class (names from the NLS's Maastotietokohteet). Its areas leave
+gaps: forest is not drawn as an area but is the map's unclassified background, so each square also gets one outline of
+no class that may be a wood, "forest" where the 0.5 p point cloud already on the disk has trees standing close together
+(process/tree_cover.py), elsewhere the ground as drawn without a map.
+
+| Maastotietokanta | Class |
+|---|---|
+| Pelto (32611) | field: green or straw, by the aerial photo |
+| Puutarha (32612), Niitty, Puisto*, Urheilu- ja virkistysalue, Avoin vesijättöalue (39130) | meadow |
+| Varvikko (39120) | scrub |
+| Suo* (wooded ones: 35412, 35422), Soistuma*, Kaislikko, Maatuva vesialue | wetland |
+| Taajaan rakennettu alue* (under the rest), Varastoalue, Hautausmaa, Kaatopaikka, Autoliikennealue | yard |
+| Kallioalue, Louhos, Maa-aineksenottoalue, Avoin metsämaa* (39110) | none |
+| The background between them* | none, or forest by the point cloud |
+
+\* may be a wood: forest where the point cloud has trees standing close together.
 
 ### Spain
 

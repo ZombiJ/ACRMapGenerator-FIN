@@ -437,3 +437,117 @@ def test_the_canopy_with_a_key(home, tmp_path, monkeypatch):
     monkeypatch.setenv(mml.KEY_VARIABLE, "test-key-1234")
     assert registry.select("canopy", area).info.id == "fi_mml_chm"
     assert tree_heights.source(SimpleNamespace(area=area)).info.id == "fi_mml_chm"  # measured, before the estimate
+
+
+# --- a new stage's roadside ---
+
+
+def test_a_new_finnish_stage_gets_earth_ditches_and_stays_off_until_placed():
+    import tomllib
+
+    from acr_map_generator import native_terrain_texturing as ng
+    from acr_map_generator.core import stage as stage_mod
+
+    template = stage_mod.TEMPLATE.read_text(encoding="utf-8")
+    fi = ng.start_text(template, "FI")
+    assert stage_mod.read_advanced(fi)["roadside"]["ditch_finish"] == "earth"
+    rs = tomllib.loads(fi)["roadside"]
+    assert stage_mod.RoadsideConfig(**rs).enabled is False  # as a file without [roadside]: nothing built yet
+    assert not any(v for k, v in stage_mod.read_look(fi).items() if k in stage_mod.ROADSIDE_TOGGLES)
+    # placing the roadside later turns it on as before, the lining kept
+    placed = tomllib.loads(stage_mod.set_roadside_runs(fi, None))["roadside"]
+    assert placed["enabled"] is True and placed["ditch_finish"] == "earth"
+    for country in ("ES", "FR", None):  # elsewhere nothing changes: concrete, no table written
+        other = ng.start_text(template, country)
+        assert "roadside" not in tomllib.loads(other)
+        assert stage_mod.read_advanced(other)["roadside"]["ditch_finish"] == "concrete"
+
+
+# --- the land use map (Maastotietokanta) ---
+
+
+class _MtkSession:
+    """One page of fields (3D coordinates, as the MTK gives them), then one of a wooded bog, per collection."""
+
+    def __init__(self):
+        self.asked = []
+
+    def get(self, url, params=None, timeout=None):
+        self.asked.append((url, params))
+        ring = [[0.0, 0.0, 5.0], [100.0, 0.0, 5.0], [100.0, 50.0, 5.0], [0.0, 50.0, 5.0], [0.0, 0.0, 5.0]]
+        if params is not None:
+            ft = {
+                "geometry": {"type": "Polygon", "coordinates": [ring]},
+                "properties": {"mtk_id": 7, "kohdeluokka": 32611},
+            }
+            return _FakeResponse({"features": [ft], "links": [{"rel": "next", "href": "https://next.page/2"}]})
+        ft = {"geometry": {"type": "Polygon", "coordinates": [ring]}, "properties": {"mtk_id": 8, "kohdeluokka": 35412}}
+        return _FakeResponse({"features": [ft], "links": []})
+
+
+def test_the_mtk_land_use_is_read_page_by_page_flat(home, monkeypatch):
+    from acr_map_generator.sources.landuse import finland_mtk as mtk
+
+    s = _MtkSession()
+    monkeypatch.setattr(mml, "_session", lambda: s)
+    layer = next(x for x in mtk.FinlandMtk.layers if x.name == "maatalousmaa")
+    rows = mtk.MtkFeatures().read(layer, (0.0, 0.0, 2000.0, 2000.0))
+    assert [r["type"] for r in rows] == ["32611", "35412"]
+    assert rows[0]["id"] == "maatalousmaa.7" and rows[0]["geometry"]["coordinates"][0][1] == [100.0, 0.0]
+    assert s.asked[0][1]["bbox-crs"] == mml.CRS_URI and s.asked[1] == ("https://next.page/2", None)
+    assert "/collections/maatalousmaa/items" in s.asked[0][0]
+
+
+def test_the_mtk_needs_the_key(home, tmp_path, monkeypatch):
+    from acr_map_generator.core.area import Area
+    from acr_map_generator.sources.landuse import finland_mtk as mtk
+
+    area = Area(
+        name="t", title="t", west=25.0, south=61.9, east=25.05, north=61.93, crs=mml.CRS, resolution=1.0, root=tmp_path
+    )
+    assert not mtk.FinlandMtk().covers(area)
+    monkeypatch.setenv(mml.KEY_VARIABLE, "test-key-1234")
+    assert mtk.FinlandMtk().covers(area)
+    assert registry.select("landuse", area).info.id == "fi_mml_mtk"
+
+
+def test_the_gaps_are_forest_where_the_trees_stand_close():
+    """MTK leaves the forest out: the square's rest outline is wood where the point cloud says so, a field never."""
+    from acr_map_generator.core.land_cover import CLASSES
+    from acr_map_generator.process import ground_classes as gc
+    from acr_map_generator.sources.landuse import finland_mtk as mtk
+
+    p = mtk.FinlandMtk()
+    field = [[0.0, 0.0], [256.0, 0.0], [256.0, 100.0], [0.0, 100.0], [0.0, 0.0]]
+    rock = [[0.0, 200.0], [256.0, 200.0], [256.0, 256.0], [0.0, 256.0], [0.0, 200.0]]
+    rest = {"id": "rest.0_0", "layer": mtk.REST, "type": "", "geometry": {"type": "Polygon", "coordinates": [[
+        [0.0, 0.0], [256.0, 0.0], [256.0, 256.0], [0.0, 256.0], [0.0, 0.0]]]}}  # fmt: skip
+    feats = [
+        rest,
+        {"id": "f", "layer": "maatalousmaa", "type": "32611", "geometry": {"type": "Polygon", "coordinates": [field]}},
+        {"id": "r", "layer": "kallioalue", "type": "34100", "geometry": {"type": "Polygon", "coordinates": [rock]}},
+    ]
+    shapes = []
+    for f in feats:
+        name = p.classify(f)
+        shapes.append({**f, "class": "crop" if name == "field" else name, "level": p.level(f),
+                       "bounds": gc._bounds(f["geometry"]), "may_be_wood": p.may_be_wood(f)})  # fmt: skip
+    wood = np.ones((128, 128), bool)  # trees close together everywhere
+    a = gc._tile(shapes, 0, 0, wood)  # north up: row 0 is y 256
+    assert CLASSES[a[-1, 10]] == "crop"  # the field stays a field under the trees
+    assert CLASSES[a[128, 10]] == "forest"  # the gap between: wood
+    assert CLASSES[a[10, 10]] == ""  # bare rock: no wood
+    assert CLASSES[gc._tile(shapes, 0, 0, np.zeros((128, 128), bool))[128, 10]] == ""  # no trees: as drawn
+
+
+def test_the_half_p_sheets_on_the_disk_feed_the_woods(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from acr_map_generator.sources.pointcloud import finland_mml as pf
+
+    folder = tmp_path / "lidar" / "mml_05"
+    folder.mkdir(parents=True)
+    (folder / "N4133H1.laz").write_bytes(b"")
+    monkeypatch.setattr(mml, "project_cache", lambda there: tmp_path)
+    area = SimpleNamespace(root=tmp_path, projected_bbox=lambda: (398500.0, 6864500.0, 402000.0, 6866000.0))
+    assert [f.name for f in pf.FinlandHalfP().whole_files(area)] == ["N4133H1.laz"]  # N4133H3 not downloaded
