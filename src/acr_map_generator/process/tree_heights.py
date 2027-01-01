@@ -1,5 +1,5 @@
-"""Trees beside the road from a map of tree heights, where no classified point cloud covers the stage ([scenery]; with
-one, process/scenery.py finds the real trees in it).
+"""Trees beside the road from a map of tree heights, where no classified point cloud dense enough to find them in
+covers the stage ([scenery]; with one, process/scenery.py finds the real trees in it).
 
 Two sorts of map, the better first (source()):
 - the country's measured canopy height (kind "canopy": Wales, 1 m). A tree at each local peak, as in the point cloud,
@@ -13,7 +13,7 @@ Filled: about DENSITY trees a hectare under tree cover, as the point clouds give
 A height does not tell a conifer from a broadleaf: [scenery] conifer_pct says how many are, in patches; where a land use
 map knows the wood, the export takes its word (export/scenery.as_mapped).
 
-Trees only: no buildings and no ground cover. None on a kept side road, or on the road (the estimated map has trees over
+Trees only, no ground cover; buildings only where a provider has their mapped outlines (process/footprints.py). None on a kept side road, or on the road (the estimated map has trees over
 most narrow roads); the export keeps the clearance from the road's edge.
 
 Output as process/scenery.py's, in <stage>/build/scenery/: trees.json, buildings.json and cover.json (empty), index.json
@@ -32,11 +32,12 @@ from ..core import manifest, registry, warp
 from ..core.curve import arc_length, resample
 from ..core.raster import load_terrain, open_raster
 from ..core.stage import Stage
+from . import footprints
 from .centreline import centreline_inputs
 from .corridor import route_tiles, tile_fits
 from .junctions import side_road_lines
 from .pointcloud import MARGIN
-from .scenery import CROWN_CAP, SIDE_ROAD_HALF, EdgeDistance, _within_reach, data_support
+from .scenery import CROWN_CAP, SIDE_ROAD_HALF, EdgeDistance, _within_reach, data_support, thin
 
 RES = 1.0  # m
 TILE = 256.0  # m
@@ -61,10 +62,11 @@ STRAY = 0.2  # how much of a tree's kind is its own chance, not its patch's
 
 
 def source(stage: Stage) -> registry.Provider | None:
-    """The map of heights the stage's trees come from; None with a point cloud (or without either)."""
+    """The map of heights the stage's trees come from; None with a point cloud dense enough to find them in
+    (process/scenery.thin), or without either."""
     try:
-        registry.select("pointcloud", stage.area)
-        return None
+        if not thin(registry.select("pointcloud", stage.area).info):
+            return None
     except LookupError:
         pass
     for kind in ("canopy", "treeheight"):
@@ -82,12 +84,16 @@ def support(stage: Stage) -> dict:
     p = source(stage)
     if p is None:
         return out
-    notes = ["no classified LiDAR point cloud covers this stage: trees only, no buildings or ground cover"]
+    fp = footprints.source(stage)
+    notes = ["no classified LiDAR point cloud dense enough for trees covers this stage: their heights from a map"
+             + (", no ground cover" if fp else ", no buildings or ground cover")]  # fmt: skip
+    if fp is not None:
+        notes.append(f"buildings from the mapped outlines ({fp.info.title})")
     a = stage.area
     mid = (a.west + a.east) / 2, (a.south + a.north) / 2
     if any(q.info.by_hand and q.info.contains(*mid) for q in registry.providers("pointcloud")):
         notes.append("the country's LiDAR files, downloaded by hand, would give the real trees and buildings (Fetch)")
-    return out | {"ok": True, "trees": True, "buildings": False, "notes": notes, "heights": p.info.id,
+    return out | {"ok": True, "trees": True, "buildings": fp is not None, "notes": notes, "heights": p.info.id,
                   "heights_title": p.info.title, "estimated": p.info.kind == "treeheight"}  # fmt: skip
 
 
@@ -251,11 +257,12 @@ def build_tree_heights(stage: Stage) -> Path:
     for (x, y, h), g, c in zip(t.tolist(), ground.tolist(), needle.tolist()):
         kind = "conifer" if c else "broadleaf"
         rows.append([x, y, g, h, min(CROWN[kind] * h, CROWN_CAP[0] + CROWN_CAP[1] * h), kind])
-    trees, _ = _within_reach(edge, rows, [], cfg.max_distance_m, cfg.far_m)
+    fp = footprints.buildings_for(stage, line, cfg.max_distance_m + hw + MARGIN)
+    trees, blds = _within_reach(edge, rows, fp["buildings"] if fp else [], cfg.max_distance_m, cfg.far_m)
 
     (out_dir / "cover.json").write_text(json.dumps({"crs": area.crs, "grass": [], "shrub": [], "stone": []}), "utf-8")
     (out_dir / "trees.json").write_text(json.dumps({"crs": area.crs, "trees": trees}), "utf-8")
-    (out_dir / "buildings.json").write_text(json.dumps({"crs": area.crs, "buildings": []}), "utf-8")
+    (out_dir / "buildings.json").write_text(json.dumps({"crs": area.crs, "buildings": blds}), "utf-8")
     for f in out_dir.glob("rock_*.npz"):  # a point cloud's, from before
         f.unlink()
     hs = [x["height"] for x in trees] or [0.0]
@@ -272,9 +279,10 @@ def build_tree_heights(stage: Stage) -> Path:
         "far_trees_m": cfg.far_m,
         "trees_by_kind": {k: n for k in CROWN if (n := sum(x["kind"] == k for x in trees))},
         "tree_height_p10_p50_p90": [round(float(q), 1) for q in np.percentile(hs, [10, 50, 90])],
-        "buildings": 0,
+        "buildings": len(blds),
+        "footprints": {k: fp[k] for k in ("source", "outlines", "measured", "estimated")} if fp else None,
         "cover_samples": {},
-        "building_m2": 0,
+        "building_m2": round(sum(b["length"] * b["width"] for b in blds)),
         "cover_pct": {},
         "seconds": round(time.time() - t0, 1),
     }
@@ -287,7 +295,15 @@ def build_tree_heights(stage: Stage) -> Path:
         manifest.drop(area, "tree_heights_roofs")
     manifest.record_derived(area, "scenery", idx, inputs=["tree_heights", "centreline"], osm_derived=False,
                             stats={k: index[k] for k in ("trees", "buildings")})  # fmt: skip
-    print(f"  tree heights: {len(trees)} trees {index['trees_by_kind']}, {index['seconds']} s")
+    print(
+        f"  tree heights: {len(trees)} trees {index['trees_by_kind']}, {len(blds)} building pieces, "
+        f"{index['seconds']} s"
+    )
+    if fp:
+        print(
+            f"  buildings: {fp['outlines']} mapped outlines ({fp['source']}): {fp['measured']} heights from the "
+            f"points, {fp['estimated']} from the floors"
+        )
     if not measured:
         print("  NOTE: the tree heights are estimated from satellite images: the woods are about right, not each tree")
     return idx

@@ -15,6 +15,7 @@ imagery serves. Other countries: [#38](https://github.com/icq4ever/ACRMapGenerat
 | Terrain (0.5–25 m) | IGN LiDAR HD (France incl. Corsica, La Réunion) | Etalab Licence Ouverte 2.0 |
 | Terrain and vegetation height in Wales (1 m) | Welsh Government LiDAR 2020-2023 (DataMapWales) | Open Government Licence v3.0 |
 | Terrain, vegetation height and road surface in Estonia (1 m) | Maa- ja Ruumiamet elevation models (DTM, nDSM) and classified LiDAR point cloud (the board's geoportal) | the board's open data licence (commercial use allowed, with the source and date) |
+| Terrain and road surface in Finland (the laser's ground: 1 m from the open 0.5 p, 0.5 m from bought 5 p files; the 2 m model elsewhere) | Maanmittauslaitos laser scanning (file service, OGC API Processes) and elevation model 2 m (WCS), with the user's free API key | CC BY 4.0 |
 | Terrain (50 cm), vegetation height and classified point cloud (12 points/m² and more) in Switzerland | swisstopo swissALTI3D, swissSURFACE3D Raster and swissSURFACE3D ([below](#switzerland)) | swisstopo free geodata (commercial use allowed, "© swisstopo") |
 | Terrain in Japan (1 m, else 5 m or 10 m) | GSI elevation tiles ([below](#japan)) | Public Data License 1.0 (commercial use allowed, with the credit) |
 | Terrain in Catalonia (50 cm) | ICGC LiDAR terrain model 2021-2023 | CC BY 4.0 |
@@ -31,6 +32,7 @@ imagery serves. Other countries: [#38](https://github.com/icq4ever/ACRMapGenerat
 | Roads (route finding only) | OpenStreetMap via Overpass | ODbL |
 | Ground colour (20 cm) | IGN BD ORTHO aerial imagery | Etalab Licence Ouverte 2.0 |
 | Ground colour, map background (10–50 cm, Switzerland, Austria, Spain, Czechia, Estonia, USA, Japan, Québec) | The countries' own aerial imagery ([below](#aerial-imagery)) | each its own (commercial use allowed, with attribution) |
+| Ground colour (50 cm, Finland, with the NLS API key) | Maanmittauslaitos colour orthophoto (WCS) | CC BY 4.0 |
 | Ground colour, map background (10 m, elsewhere) | Copernicus Sentinel-2 satellite imagery (Earth Search on AWS) | Copernicus Sentinel data (commercial use allowed, with attribution) |
 | Map background in the app (not in the stages) | OpenStreetMap standard tiles (tile.openstreetmap.org) | ODbL data, tiles under the OSM Foundation's tile usage policy |
 | Place search in the app (Ctrl+F, Suggest) | Nominatim (nominatim.openstreetmap.org): one request a second, as its usage policy asks | ODbL |
@@ -52,7 +54,7 @@ needs is listed in its `build/manifest.json` ([licensing.md](licensing.md)).
 | Rally | Country | Source | Notes |
 |---|---|---|---|
 | Monte-Carlo, Tour de Corse | FR | IGN **LiDAR HD** (cartes.gouv.fr, Géoplateforme) | ~10 pts/m², classified; MNT 50 cm; Etalab 2.0. **Implemented.** |
-| Finland | FI | NLS file service | 0.5–5 pts/m², CC BY 4.0 |
+| Finland | FI | NLS file service (OGC API Processes) and WCS, with the user's API key (Settings) | CC BY 4.0. **Implemented** (terrain, point cloud): the 0.5 p point cloud per 3 km sheet (the sheet worked out from ETRS-TM35FIN, checked on each file), its ground triangulated into the corridor's terrain (1 m); the 5 p files (not open) by hand in `<project>/_cache/lidar/mml_5p/` (0.5 m); the 2 m model for the rest. The road's height keeps its crests and jumps there (process/centreline.py, `fine_profile`) |
 | Estonia | EE | Maa- ja Ruumiamet geoportal: DTM 1 m per 5 km sheet, nDSM 1 m per 1 km sheet, LAZ per 1 km | open data licence (source and date). **Implemented** (terrain, canopy, point cloud): files by the geoportal's download links, the sheet worked out from L-EST97; the LAZ has no index, so a sheet is downloaded whole (about 4 points/m² on the regular flights; the scenery finds trees from 3.0, #207) |
 | Sweden | SE | Lantmäteriet | check licence/coverage |
 | Poland | PL | Geoportal GUGiK | nationwide LAZ, 4-20 pts/m², a 1 m terrain model (NMT) and a surface model (NMPT); free for any use, no named licence. The servers seem to answer only from the EU (checked 2026-12-23, [#548](https://github.com/icq4ever/ACRMapGenerator/discussions/548)). **Tried on one real stage; used where the servers answer**: [Poland](#poland) |
@@ -74,6 +76,19 @@ outlines, ~4 pts/m²): supported. **Rest of Spain** ([by hand](#spain-files-down
 3 m, 6, ~5 pts/m², LAZ in 1 x 1 km tiles; no direct links, so the user downloads the files,
 [#63](https://github.com/icq4ever/ACRMapGenerator/issues/63); the 2nd coverage, 0.5-2 pts/m², is too thin; Mapa
 Forestal de España for kinds). **Poland** GUGiK ([below](#poland)): trees and buildings found on one real stage. **Switzerland** swisstopo ([below](#switzerland)): 5 = all vegetation as the app reads it, 6, 12 pts/m² or more: supported. **Wales**: no point cloud open: trees only, from the canopy height (below).
+
+**Finland** (Maanmittauslaitos, with the API key): the open 0.5 p point cloud (about 1 point/m², no building class)
+is too thin to find trees in the points, so a Finnish stage's trees come from a map of tree heights (below), as any
+point cloud under its provider's least density does (`process/scenery.thin`). That map is measured: the canopy height
+`fi_mml_chm` (`sources/canopy/finland_mml.py`), the 0.5 p surface (the highest point of each 1 m cell, an empty cell
+the highest of its neighbours, made once per sheet) minus the NLS 2 m elevation model, as Wales's DSM - DTM; the
+worldwide estimate tells its roofs from its trees. On one stage (Haaralantie, 2027-01-01) it placed 12,397 trees
+against the estimate's 6,443, median height 17.4 m against 12.0 m, in mature pine and spruce forest. Its buildings come from the topographic database's
+outlines (Maastotietokanta, collection `rakennus`, OGC API Features, CC BY 4.0), in both steps
+(`process/footprints.py`): placed and shaped as mapped, their height the median of the point cloud's points inside
+the outline above the ground, kept near what the map's floors give (3 m a floor and 1.5 m for the roof); from the
+floors alone where the points are too few. The 5 p files bought from the NLS (about 5 points/m²) are dense enough
+for the point cloud's trees, and their buildings come from the outlines too.
 
 ### Trees without a point cloud
 
@@ -263,7 +278,12 @@ use (stages may be sold), with no key or account; checked 2026-12-06:
 | Japan | GSI seamless photo | 50 cm | Public Data License 1.0, commercial use allowed ([GSI](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html)) | 出典：国土地理院; built stages also say they were processed | |
 | Québec | MRNF continuous imagery (WMTS) | 25 cm | CC BY 4.0 on Données Québec for "Imagerie orthorectifiée du Québec" ([dataset](https://www.donneesquebec.ca/recherche/dataset/imagerie-orthorectifiee-du-quebec)) | © Gouvernement du Québec (MRNF) | **not confirmed**: the tile service is not listed with that dataset and names no licence; it may hold partners' imagery. Taken in on the dataset's licence (2026-12-06); to confirm with the MRNF |
 
-Not taken: Wales (no open aerial imagery: Sentinel-2), Denmark and Finland (key needed), New Zealand (key needed),
+**Finland** is served apart from the table, because the NLS needs the user's free API key (Settings): the colour
+orthophoto `ortokuva_vari` (50 cm, CC BY 4.0, © Maanmittauslaitos) from the NLS WCS, in ETRS-TM35FIN, at most 2 km of
+ground per request, so a larger tile is put together from pieces (`sources/imagery/finland_mml.py`). It is not the
+map background (the map would carry the key in its tile URLs). Without the key, Sentinel-2.
+
+Not taken: Wales (no open aerial imagery: Sentinel-2), Denmark (key needed), New Zealand (key needed),
 and the countries whose terms are non-commercial or unclear. The survey of candidates is kept outside the
 repository.
 

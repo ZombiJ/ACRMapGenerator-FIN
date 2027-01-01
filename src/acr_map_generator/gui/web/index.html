@@ -676,6 +676,10 @@
     <label data-i18n="settings.updates">Updates</label>
     <label><input type="checkbox" id="st-check-updates"> <span data-i18n="settings.updates.check">Check for a new version when the app starts</span></label>
     <p class="muted small" data-i18n="settings.updates.help">The app asks GitHub for the latest release and shows a link to it at the top when it is newer. Nothing is downloaded or installed, and nothing about you or your projects is sent.</p>
+    <label for="st-mml-key" data-i18n="settings.mml">Finland: NLS API key</label>
+    <p id="st-mml-state" class="small"></p>
+    <div class="actions"><input id="st-mml-key" type="password" autocomplete="off" spellcheck="false" placeholder="API key" data-i18n-placeholder="settings.mml.placeholder"><button type="button" id="st-mml-save" data-i18n="settings.mml.save">Save</button><button type="button" id="st-mml-remove" data-i18n="settings.mml.remove">Remove</button><button type="button" id="st-mml-page" data-i18n="settings.mml.page">Get a key</button></div>
+    <p class="muted small" data-i18n="settings.mml.help">For stages in Finland: the National Land Survey's laser scanning (the road, its ditches, crests and jumps) and its 2 m elevation model. The key is free; it is kept on this PC, encrypted for your Windows user, and sent to the NLS only. Bought 5 p laser files go in the project's _cache/lidar/mml_5p/ folder.</p>
     </section>
     <section>
     <h3 data-i18n="settings.project">This project</h3>

@@ -34,6 +34,7 @@ from ..core import manifest, registry
 from ..core.curve import arc_length, resample
 from ..core.laz import GROUND_CLASSES
 from ..core.stage import Stage, pointcloud_cache
+from . import footprints
 from .pointcloud import MARGIN, PAD
 
 MIN_DENSITY = 4.0  # points/m²: thinner point clouds see too few returns in a crown to tell trees apart
@@ -44,6 +45,12 @@ def min_density(info) -> float:
     """The fewest points per m² the step finds trees and buildings in, for a point cloud provider: its own
     (SourceInfo.min_density), else MIN_DENSITY."""
     return getattr(info, "min_density", 0.0) or MIN_DENSITY
+
+
+def thin(info) -> bool:
+    """Whether a point cloud provider states fewer points per m² than the step finds trees in: its stage's trees then
+    come from a map of heights (process/tree_heights.py), as where no point cloud covers it."""
+    return bool(info.density) and info.density < min_density(info)
 
 
 TREE_CLASSES = (4, 5)  # medium and high vegetation
@@ -93,6 +100,10 @@ def data_support(stage: Stage) -> dict:
         out["notes"].append(f"{info.title}: no vegetation classes (4, 5): no trees")
     elif not out["buildings"]:
         out["notes"].append(f"{info.title}: no building class (6): no buildings")
+    fp = footprints.source(stage)
+    if fp is not None:  # the map's outlines: buildings whatever the classes
+        out["buildings"] = True
+        out["notes"].append(f"buildings from the mapped outlines ({fp.info.title})")
     idx = _scenery_index(stage)
     if idx.exists():
         try:
@@ -713,8 +724,13 @@ def build_scenery(stage: Stage) -> Path:
     trees = near["trees"] + (_detect_far(accs, far_accs, lcv) if check["trees"] else [])
     del accs, far_accs
 
+    fp = footprints.buildings_for(stage, line, reach)  # mapped outlines, where a provider has them, over found ones
+    if fp is not None:
+        print(f"  scenery: {fp['outlines']} mapped building outlines ({fp['source']}): {fp['measured']} heights from "
+              f"the points, {fp['estimated']} from the floors")  # fmt: skip
     edge = EdgeDistance(ci["cl"], ci["hw"], ci["s"])
-    out_trees, out_bld = _within_reach(edge, trees, near["buildings"], cfg.max_distance_m, far_m)
+    blds = near["buildings"] if fp is None else fp["buildings"]
+    out_trees, out_bld = _within_reach(edge, trees, blds, cfg.max_distance_m, far_m)
     out_cover = _cover_within_reach(stage, edge, near["cover"], near["verge_far"])
     (out_dir / "cover.json").write_text(json.dumps({"crs": area.crs, **out_cover}), encoding="utf-8")
     (out_dir / "trees.json").write_text(json.dumps({"crs": area.crs, "trees": out_trees}), encoding="utf-8")
@@ -738,6 +754,7 @@ def build_scenery(stage: Stage) -> Path:
         "trees_by_kind": kinds_n,
         "tree_height_p10_p50_p90": [round(float(q), 1) for q in np.percentile(hs, [10, 50, 90])],
         "buildings": len(out_bld),
+        "footprints": {k: fp[k] for k in ("source", "outlines", "measured", "estimated")} if fp else None,
         "cover_samples": {k: len(v) for k, v in out_cover.items()},
         "building_m2": round(sum(b["length"] * b["width"] for b in out_bld)),
         "cover_pct": {k: round(100 * v / stats["seen_m2"], 1) for k, v in stats.items() if k != "seen_m2"}

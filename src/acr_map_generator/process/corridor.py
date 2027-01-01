@@ -34,11 +34,13 @@ def route_tiles(line: np.ndarray, buffer: float, tile: float) -> list[tuple[int,
     return sorted({(int(k[0]), int(k[1])) for k in np.floor(cloud / tile)})
 
 
-def coarse_note(info: registry.SourceInfo, res: float) -> str | None:
+def coarse_note(info: registry.SourceInfo, res: float, own: float | None = None) -> str | None:
     """A warning when the terrain provider's own model is coarser than the corridor's grid: the corridor is then that
-    model interpolated, no finer (e.g. Copernicus DEM's 30 m at 0.5 m). None: as fine, or not stated."""
-    if info.res > res:
-        return f"{info.title} is a {info.res:g} m model: the corridor at {res:g} m interpolates it and adds no detail"
+    model interpolated, no finer (e.g. Copernicus DEM's 30 m at 0.5 m). None: as fine, or not stated. own: the model's
+    cell size at this stage where it differs from stage to stage (the provider's res_at, Finland's)."""
+    model = own if own is not None else info.res
+    if model > res:
+        return f"{info.title} is a {model:g} m model: the corridor at {res:g} m interpolates it and adds no detail"
     return None
 
 
@@ -100,7 +102,8 @@ def fetch_corridor(stage: Stage, res: float = FINE_RES) -> Path:
     tiles = []
     if note := registry.passed_over("terrain", area):
         print(f"  {note}")
-    if note := coarse_note(provider.info, res):
+    res_at = getattr(provider, "res_at", None)
+    if note := coarse_note(provider.info, res, res_at(area) if res_at else None):
         print(f"  warning: {note}")
     print(f"  {len(keys)} tiles of {TILE:.0f} m at {res} m ({len(keys) * (TILE / res) ** 2 / 1e6:.0f} M cells)")
     for n, (ix, iy) in enumerate(keys, 1):

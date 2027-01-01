@@ -375,7 +375,25 @@ def _tree_heights_params(st: Stage) -> dict:
     cfg, p = st.config.scenery, _height_source(st)
     return {"max_distance_m": cfg.max_distance_m, "far_trees_m": cfg.far_m, "clearance_m": cfg.clearance_m,
             "conifer_pct": cfg.conifer_pct, "edges": read_edges(st.path),
-            "provider": p.info.id if p else None}  # fmt: skip
+            "provider": p.info.id if p else None, "footprints": _footprints(st)}  # fmt: skip
+
+
+def _footprints(st: Stage) -> str | None:
+    """The provider of the mapped building outlines the stage's buildings come from (process/footprints.py), or None."""
+    from .process.footprints import source
+
+    p = source(st)
+    return p.info.id if p else None
+
+
+def _dense_points(st: Stage) -> bool:
+    """Whether a point cloud covers the stage and is dense enough to find trees in (process/scenery.thin)."""
+    from .process.scenery import thin
+
+    try:
+        return not thin(registry.select("pointcloud", st.area).info)
+    except (LookupError, ValueError):
+        return False
 
 
 def _scenery_params(st: Stage) -> dict:
@@ -390,7 +408,7 @@ def _scenery_params(st: Stage) -> dict:
     return {"max_distance_m": cfg.max_distance_m, "cover_band_m": cfg.cover_band_m, "far_trees_m": cfg.far_m,
             "edges": read_edges(st.path), "res": sc._cell(st), **consts,
             "provider": _provider(st, "pointcloud"), "landcover": _provider(st, "landcover"),
-            **_files_there(st, "pointcloud")}  # fmt: skip
+            "footprints": _footprints(st), **_files_there(st, "pointcloud")}  # fmt: skip
 
 
 def _by_reference() -> bool:
@@ -626,11 +644,18 @@ STEPS: list[Step] = [
         _scenery,
         lambda st: _scenery_outputs(st, False),
         code=_code(
-            ("process/scenery.py", "{pointcloud}", "{landcover}", "core/laz.py", "process/pointcloud.py"),
+            (
+                "process/scenery.py",
+                "process/footprints.py",
+                "{pointcloud}",
+                "{landcover}",
+                "core/laz.py",
+                "process/pointcloud.py",
+            ),
             CENTRELINE_CODE,
         ),
         doc="trees and buildings beside the road, found in a classified LiDAR point cloud ([scenery])",
-        optional=lambda st: st.config.scenery.enabled and _provider(st, "pointcloud") is not None,
+        optional=lambda st: st.config.scenery.enabled and _dense_points(st),
     ),
     Step(
         "tree_heights",
@@ -639,7 +664,14 @@ STEPS: list[Step] = [
         _tree_heights,
         lambda st: _scenery_outputs(st, True),
         code=_code(
-            ("process/tree_heights.py", "core/warp.py", "process/scenery.py", "core/laz.py", "process/pointcloud.py"),
+            (
+                "process/tree_heights.py",
+                "process/footprints.py",
+                "core/warp.py",
+                "process/scenery.py",
+                "core/laz.py",
+                "process/pointcloud.py",
+            ),
             CENTRELINE_CODE,
         ),
         doc="trees beside the road from a map of tree heights, where no point cloud covers the stage ([scenery])",
@@ -721,6 +753,7 @@ STEPS: list[Step] = [
                 "export/scenery.py",
                 "export/facades.py",
                 "process/scenery.py",
+                "process/footprints.py",
                 "process/pointcloud.py",
                 "core/laz.py",
                 "export/game_assets.py",

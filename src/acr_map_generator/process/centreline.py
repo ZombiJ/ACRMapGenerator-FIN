@@ -44,6 +44,11 @@ STRUCT_MERGE = 60.0  # m: steep steps closer than this belong to one structure
 STRUCT_PAD = 2.0  # m added on both ends of a detected structure
 # Road cross-section: planar deck = centre height + crossfall * lateral offset
 ROAD_Z_SIGMA = 3.0  # m smoothing of the centre height along the road
+# Terrain made from a point cloud's ground points where the laser saw the road (a provider's `fine_profile`: Finland's
+# NLS data): the crests, dips and jumps are in it, so the height is smoothed this little, and only a dip is bridged (a
+# crest steeper than MAX_GRADE is a jump's lip, not a bridge's gap).
+FINE_Z_SIGMA = 1.0  # m
+DIP_MIN = 0.3  # m the straight line across a steep span lies above the ground at most, for a dip to be bridged
 CROSS_OFFS = (-2.0, -1.0, 1.0, 2.0)  # m to the left of travel (negative = right): DTM samples for the crossfall
 MAX_CROSSFALL = 0.10  # camber/superelevation never exceeds this
 CROSS_SIGMA = 8.0  # m smoothing of the crossfall along the road
@@ -90,8 +95,9 @@ WIDTH_SLOPE = 0.025  # m of width per m along the road (0.5 m in 20 m)
 CENTRE_SIGMA = 15.0  # m: smoothing of the road's middle (from the line)
 
 
-def _bridge_profile(s: np.ndarray, z: np.ndarray) -> tuple[np.ndarray, list[dict]]:
-    """Replace spans where the profile is steeper than MAX_GRADE by a straight line across."""
+def _bridge_profile(s: np.ndarray, z: np.ndarray, dips_only: bool = False) -> tuple[np.ndarray, list[dict]]:
+    """Replace spans where the profile is steeper than MAX_GRADE by a straight line across; dips_only: only those the
+    line crosses at least DIP_MIN m above the ground (a crest, a jump, stays)."""
     grade = np.abs(np.diff(z) / np.maximum(np.diff(s), 1e-6))
     steep = np.where(grade > MAX_GRADE)[0]
     zf = z.copy()
@@ -105,6 +111,8 @@ def _bridge_profile(s: np.ndarray, z: np.ndarray) -> tuple[np.ndarray, list[dict
         a, b = max(a, 0), min(b, len(s) - 1)
         line = np.interp(s[a : b + 1], [s[a], s[b]], [z[a], z[b]])
         depth = float((line - z[a : b + 1]).max())
+        if dips_only and depth < DIP_MIN:
+            continue
         zf[a : b + 1] = line
         spans.append({"from_m": round(float(s[a]), 1), "to_m": round(float(s[b]), 1), "depth_m": round(depth, 2)})
     return zf, spans
@@ -379,11 +387,24 @@ def _lidar_suggestion(stage: Stage, dtm, base: np.ndarray, nrm: np.ndarray) -> d
     return {"off": off, "low": low, "covered": covered, "seen": seen, "suggestion": suggestion}
 
 
-def _edges(stage: Stage, dtm, xy: np.ndarray, covered: np.ndarray) -> dict:
+def fine_profile(stage: Stage) -> bool:
+    """Whether the stage's fine terrain came from a provider whose terrain keeps the road's shape (FINE_Z_SIGMA)."""
+    from ..core import registry
+
+    made = manifest.made_by(stage.area, "terrain_fine")
+    if not made:
+        return False
+    try:
+        return bool(getattr(registry.get("terrain", made), "fine_profile", False))
+    except KeyError:
+        return False
+
+
+def _edges(stage: Stage, dtm, xy: np.ndarray, covered: np.ndarray, fine: bool = False) -> dict:
     """The road's edges, both measured from the line (the line is not moved): each side as the DTM shows it, the
     imagery's edge where it is seen (not under trees, on a bridge or in a shadow), kept consistent along the road."""
     s0 = arc_length(xy)
-    _, pre_structures = _bridge_profile(s0, dtm.sample(xy[:, 0], xy[:, 1]))
+    _, pre_structures = _bridge_profile(s0, dtm.sample(xy[:, 0], xy[:, 1]), dips_only=fine)
     left_m, right_m = _road_edges(dtm, xy, pre_structures, s0)  # each side as the DTM shows it
     img_l = img_r = np.zeros(len(xy), dtype=bool)
     # the imagery's edges unless the stage turns them off ([route] edges_from_imagery): its quality differs by region
@@ -402,17 +423,17 @@ def _edges(stage: Stage, dtm, xy: np.ndarray, covered: np.ndarray) -> dict:
             "from_image": ((src_l == 1).mean() + (src_r == 1).mean()) / 2}  # fmt: skip
 
 
-def _profile(dtm, xy: np.ndarray) -> dict:
+def _profile(dtm, xy: np.ndarray, fine: bool = False) -> dict:
     """The road's height along the line: the DTM's, bridged over dips (bridges, culverts) and smoothed; its
-    crossfall; the bridged spans."""
+    crossfall; the bridged spans. fine: the terrain keeps the road's shape (fine_profile)."""
     zc = dtm.sample(xy[:, 0], xy[:, 1])
     if np.isnan(zc).any():
         raise RuntimeError("centreline leaves the DTM coverage; enlarge the stage margin")
     seg = np.hypot(*np.diff(xy, axis=0).T)
     s_along = np.r_[0, np.cumsum(seg)]
     z_dtm = zc
-    zc, structures = _bridge_profile(s_along, z_dtm)
-    zc = _smooth(zc, ROAD_Z_SIGMA / STEP)
+    zc, structures = _bridge_profile(s_along, z_dtm, dips_only=fine)
+    zc = _smooth(zc, (FINE_Z_SIGMA if fine else ROAD_Z_SIGMA) / STEP)
     crossfall = _crossfall(dtm, xy, structures, s_along)
     for st in structures:
         print(f"  structure {st['from_m']:.0f}-{st['to_m']:.0f} m: bridged {st['depth_m']:.1f} m dip")
@@ -427,13 +448,16 @@ def extract_centreline(stage: Stage) -> Path:
         raise FileNotFoundError(f"needs terrain + route; run: build {stage.name}")
     line = read_line(guide_path)
     dtm = load_terrain(area)  # base DTM + fine corridor tiles when fetched
+    fine = fine_profile(stage)
+    if fine:
+        print(f"  the terrain keeps the road's shape: its height smoothed over {FINE_Z_SIGMA:g} m, only dips bridged")
 
     xy = _resample(line[:, :2], STEP)
     # The line is the road. The LiDAR search is kept as a suggestion only (a second feature in the file, shown in the
     # app), never applied by itself.
     lidar = _lidar_suggestion(stage, dtm, xy, left_normals(xy))
     off, low, covered, seen, suggestion = (lidar[k] for k in ("off", "low", "covered", "seen", "suggestion"))
-    e = _edges(stage, dtm, xy, covered)
+    e = _edges(stage, dtm, xy, covered, fine)
     left_m, right_m, src_l, src_r, from_image = e["left_m"], e["right_m"], e["src_l"], e["src_r"], e["from_image"]
     half_width = (left_m + right_m) / 2
     print(
@@ -441,7 +465,7 @@ def extract_centreline(stage: Stage) -> Path:
         f"p95 {np.percentile(half_width, 95) * 2:.1f}), {from_image:.0%} of its edges from the imagery; "
         f"the LiDAR suggestion is {np.abs(off).mean():.2f} m from the line on average"
     )
-    pr = _profile(dtm, xy)
+    pr = _profile(dtm, xy, fine)
     zc, z_dtm, structures, crossfall, seg = pr["zc"], pr["z_dtm"], pr["structures"], pr["crossfall"], pr["seg"]
     length = float(seg.sum())
     length_3d = float(np.sqrt(seg**2 + np.diff(zc) ** 2).sum())

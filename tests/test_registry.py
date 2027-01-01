@@ -13,7 +13,8 @@ def test_native_crs_from_the_provider_else_utm():
 
 def test_country_only_where_a_national_provider_is():
     assert registry.country_at(9.0, 42.0) == "FR"
-    assert registry.country_at(25.7, 62.2) is None  # OSM covers it, but OSM has no country
+    assert registry.country_at(10.5, 61.5) is None  # Norway: OSM covers it, but OSM has no country
+    assert registry.country_at(25.7, 62.2) == "FI"  # the NLS (sources/mml.py)
 
 
 def test_covers_checks_envelope_and_crs():

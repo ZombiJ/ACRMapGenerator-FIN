@@ -277,12 +277,25 @@ class Api(AppApi):
         update.set_enabled(bool(on))
         return self.settings()
 
+    @_safe
+    def set_mml_key(self, key: str | None) -> dict:
+        """Settings: keep the NLS (Finland) API key, or forget it (None or ""). The key is never sent back."""
+        from ..sources import mml
+
+        try:
+            mml.set_api_key(key)
+        except ValueError as e:
+            return {"error": str(e)}
+        return self.settings()
+
     def settings(self) -> dict:
         from ..core import paths, update
         from ..core import stage as stage_mod
+        from ..sources import mml
 
         return {
             "check_updates": update.enabled(),
+            "mml_key": mml.key_state(),
             "language": _language(),
             "theme": _theme(),
             "view3d": view3d.options(),

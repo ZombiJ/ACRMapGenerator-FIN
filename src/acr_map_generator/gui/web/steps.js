@@ -381,6 +381,9 @@ function wireProjects() {
   const showSettings = (s) => {
     shown = s;
     $("st-check-updates").checked = s.check_updates !== false;
+    const mml = s.mml_key || {};
+    $("st-mml-state").textContent = t(mml.from_environment ? "settings.mml.fromEnvironment" : mml.set ? "settings.mml.set" : "settings.mml.none");
+    $("st-mml-remove").disabled = !mml.set || mml.from_environment;
     $("st-theme").value = s.theme;
     if (!view3dSaving) drawView3d();
     $("st-language").replaceChildren(
@@ -491,6 +494,16 @@ What was found in it stays, so its stages still build. It is downloaded again on
   $("st-acr-default").onclick = install("set_acr_dir", null);
   $("st-builder-change").onclick = install("choose_builder_work");
   $("st-check-updates").onchange = async (e) => showSettings(await api("set_check_updates", e.target.checked));
+  // Finland: the NLS API key, sent once to be kept and never shown again
+  const saveMmlKey = async (key) => {
+    const s = await api("set_mml_key", key);
+    $("st-mml-key").value = "";
+    if (s.error) return reportError(s.error);
+    showSettings(s);
+  };
+  $("st-mml-save").onclick = () => saveMmlKey($("st-mml-key").value);
+  $("st-mml-remove").onclick = () => saveMmlKey(null);
+  $("st-mml-page").onclick = () => window.pywebview.api.open_url(shown?.mml_key?.page || "https://www.maanmittauslaitos.fi/rajapinnat/api-avaimen-ohje");
   // the app's language: kept in the settings, and the page in it at once
   onLanguage(() => shown && showSettings(shown));
   $("st-language").onchange = async (e) => {

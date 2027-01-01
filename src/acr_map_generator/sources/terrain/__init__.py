@@ -4,6 +4,7 @@ none serves."""
 from . import (  # noqa: F401
     copernicus_dem,
     estonia_maaruum,
+    finland_mml,
     icgc_met,
     ign_lidarhd,
     japan_gsi,
