@@ -334,6 +334,7 @@
   "terrain.ground.style.alsace": "Alsacia",
   "terrain.ground.style.monte_carlo": "Monte Carlo",
   "terrain.ground.style.greece": "Grecia",
+  "terrain.ground.style.boreal": "Nórdico (boreal)",
   "terrain.ground.style.custom": "El tuyo (Avanzado)",
   "terrain.ground.cover": "Campos, prados y bosque como en el mapa",
   "terrain.ground.cover.title": "Cada campo, prado, suelo de bosque y patio con una textura del juego propia, donde el mapa topográfico del país los tiene (la vista Cobertura del suelo del mapa los muestra), en lugar de una hierba para todo. Los taludes, las paredes empinadas y el arcén se quedan como están. Solo el aspecto",

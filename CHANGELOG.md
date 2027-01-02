@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Ground look: Nordic (boreal)** (2 · Terrain): Wales' grass, soil and verge with grey-brown lichened rock, and with
+  Fields, meadows and forest as on the map a forest floor of moss with grass in patches (moss and needles under
+  conifers) in place of Alsace's leaf litter; a bog keeps the moss alone. A new stage in Finland starts with it; a stage
+  made before gets it from the Ground look list, then Update (8 · Install).
+
 ## [0.15.1] - 2026-12-31
 
 ### Fixed

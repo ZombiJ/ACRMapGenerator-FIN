@@ -465,6 +465,32 @@ def test_a_new_finnish_stage_gets_deeper_earth_ditches_and_stays_off_until_place
         assert stage_mod.RoadsideConfig().ditch_depth_m == 0.12
 
 
+def test_new_finnish_stage_gets_the_boreal_ground():
+    """A new stage in Finland starts with the boreal style: Wales' grass, soil and verge, lichened rock, and a forest
+    floor of moss and grass (moss and needles under conifers); a bog keeps the moss alone. Other countries keep theirs."""
+    import tomllib
+
+    from acr_map_generator import native_terrain_texturing as ng
+    from acr_map_generator.core import stage as stage_mod
+
+    template = stage_mod.TEMPLATE.read_text(encoding="utf-8")
+    cfg = tomllib.loads(ng.start_text(template, "FI"))["native_ground"]
+    assert ng.style_of(ng.NativeGroundConfig(**cfg).model_dump()) == "boreal" == ng.style_for("FI")
+    assert ng.nearest_style(ng.NativeGroundConfig(**cfg).model_dump()) == "boreal"
+    floor = ng.land_cover_textures("boreal")["forest"][0]
+    assert [t.rsplit("/", 1)[1] for t in floor] == ["T_MossyGround_00_BC", "T_LowGrass_00_BC"]
+    conifer = ng.land_cover_textures("boreal")["forest_conifer"][0]
+    assert [t.rsplit("/", 1)[1] for t in conifer] == ["T_MossyGround_00_BC", "T_Pine_Needles_B"]
+    assert ng.land_cover_textures("boreal")["wetland"] == ng.LAND_COVER["wetland"]
+    value = ng.builder_value(cfg)
+    assert "class_forest=" + "|".join(floor) in value and "class_rock=" in value and "Lichen" in value
+    # the builder has a colour for each of them (its [ground_look.*]), as for every texture of a style
+    assert set(floor) | set(conifer) <= ng.TEXTURES
+    for country in ("GB", "SE", None):
+        assert ng.style_for(country) == "wales"
+    assert ng.land_cover_textures("wales")["forest"] == ng.LAND_COVER["forest"]
+
+
 # --- the land use map (Maastotietokanta) ---
 
 

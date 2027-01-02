@@ -334,6 +334,7 @@
   "terrain.ground.style.alsace": "Alsace",
   "terrain.ground.style.monte_carlo": "Monte-Carlo",
   "terrain.ground.style.greece": "Grèce",
+  "terrain.ground.style.boreal": "Nordique (boréal)",
   "terrain.ground.style.custom": "Le vôtre (Réglages avancés)",
   "terrain.ground.cover": "Champs, prairies et forêt comme sur la carte",
   "terrain.ground.cover.title": "Chaque champ, prairie, sous-bois et cour dans une texture du jeu qui lui est propre, là où la carte topographique du pays les a (la vue Occupation du sol les montre), au lieu d'une seule herbe pour tout. Les talus, les faces raides et l'accotement restent tels quels. Seulement l'aspect",

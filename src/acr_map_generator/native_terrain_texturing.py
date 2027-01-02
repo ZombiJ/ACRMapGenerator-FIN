@@ -71,12 +71,16 @@ STYLES: dict[str, dict[str, str]] = {
     "alsace": {"grass": "lush", "dirt": "mud", "rock": "warm", "verge": "gravel"},
     "monte_carlo": {"grass": "green", "dirt": "light", "rock": "warm", "verge": "gravel"},
     "greece": {"grass": "dry", "dirt": "soil", "rock": "warm", "verge": "pebbles"},
+    # no stage of the game's: Wales' grass, soil and verge with the grey-brown lichened rock of Nordic granite, and a
+    # forest floor of its own (LAND_COVER_STYLES). Its rock tells it from Wales (style_of goes by the four classes)
+    "boreal": {"grass": "green", "dirt": "soil", "rock": "lichen", "verge": "gravel"},
 }
 # the region nearest in looks to a country (ISO 3166-1 alpha-2); any other: wales, the defaults
 COUNTRY_STYLE = {
     **dict.fromkeys(("FR", "DE", "BE", "LU", "NL", "CH", "AT", "CZ", "PL", "SI", "RE"), "alsace"),
     **dict.fromkeys(("MC", "IT"), "monte_carlo"),
     **dict.fromkeys(("GR", "CY", "ES", "AD", "PT", "HR"), "greece"),
+    "FI": "boreal",
 }
 # a new stage's [roadside] keys in a country whose roads differ from the defaults (the Spanish mountain roads'): a
 # Finnish road's ditches are dug in the earth, not lined with concrete, and deeper: 0.3 m, about the median measured
@@ -101,6 +105,13 @@ LAND_COVER: dict[str, tuple[tuple[str, ...], float]] = {
 # where a regional style has others, from the region's own stages
 LAND_COVER_STYLES: dict[str, dict[str, tuple[tuple[str, ...], float]]] = {
     "monte_carlo": {"forest": ((_MC + "T_Pine_Needles_B",), 3)},
+    # a Finnish heath forest's floor: moss with grass in patches (Wales' moss and low grass); under conifers moss with
+    # needles (Monte Carlo's). Two a class: the builder's ground blend mixes a class's first two. The bog keeps the moss
+    # alone (LAND_COVER)
+    "boreal": {
+        "forest": ((_W + "T_MossyGround_00_BC", _W + "T_LowGrass_00_BC"), 3),
+        "forest_conifer": ((_W + "T_MossyGround_00_BC", _MC + "T_Pine_Needles_B"), 3),
+    },
     "greece": {
         "soil": (("/Game/Environments/GreeceShared/GravelTextures/T_SoilAndGravel_00_BC",), 3),  # pale, stony
         "meadow": ((_GR + "T_GrassDried_01_BC",), 4),
